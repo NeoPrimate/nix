@@ -22,3 +22,4 @@ export RED=0xffed8796
 export BAR_COLOR=0x00000000   # bar background (transparent; items keep their pills)
 export ITEM_BG=0xff363a4f     # default item pill
 export ACCENT=$MAUVE          # focused workspace
+export WIN_FOCUS=0x5524273a   # focused-window chip inside the focused workspace pill (translucent BASE)

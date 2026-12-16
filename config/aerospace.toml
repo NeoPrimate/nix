@@ -11,6 +11,10 @@ after-startup-command = []
 # $AEROSPACE_PREV_WORKSPACE from the env aerospace sets.
 exec-on-workspace-change = ['/etc/profiles/per-user/vb/bin/aerospace-sketchybar-focus']
 
+# Repaint the SketchyBar app icons when focus moves to another window (also
+# within a workspace), so the bar marks which window is focused.
+on-focus-changed = ['exec-and-forget /run/current-system/sw/bin/sketchybar --trigger aerospace_focus_change']
+
 # Start AeroSpace at login
 start-at-login = true
 
@@ -72,6 +76,9 @@ automatically-unhide-macos-hidden-apps = false
     # Layout
     ctrl-alt-cmd-slash = 'layout tiles horizontal vertical'
     ctrl-alt-cmd-comma = 'layout accordion horizontal vertical'
+    # Toggle fullscreen for the focused window (Hyper + Enter): fills the
+    # screen but stays on its workspace, so Hyper + letter still switches.
+    ctrl-alt-cmd-enter = 'fullscreen --no-outer-gaps'
 
     # Focus (Hyper + hjkl)
     ctrl-alt-cmd-h = 'focus left'

@@ -65,23 +65,94 @@ impl Theme {
         }
     }
 
-    fn focused(&self, sid: &str) -> String {
-        format!(
-            "--set space.{sid} drawing=on background.color={} icon.color={} label.color={}",
-            self.accent, self.base, self.base
-        )
+    /// Pill bracket + letter + window glyphs in the focused colors, plus the
+    /// focused-window chip (only meaningful with more than one window).
+    fn focused(&self, sid: &str, layout: &Layout) -> String {
+        let mut out = format!(
+            "--set ws.{sid} drawing=on background.color={} --set space.{sid} drawing=on icon.color={} \
+             --set gap.{sid} drawing=on",
+            self.accent, self.base
+        );
+        let wins = layout.order(sid);
+        if !wins.is_empty() {
+            out += &format!(" --set {} label.color={}", win_regex(sid), self.base);
+            if wins.len() > 1 {
+                if let Some(wid) = layout.focus_win(sid) {
+                    out += &format!(" --set win.{sid}.{wid} background.drawing=on");
+                }
+            }
+        }
+        out
     }
 
     fn unfocused(&self, sid: &str) -> String {
         format!(
-            "--set space.{sid} drawing=on background.color={} icon.color={} label.color={}",
-            self.surface0, self.text, self.text
+            "--set ws.{sid} drawing=on background.color={} --set space.{sid} drawing=on icon.color={} \
+             --set gap.{sid} drawing=on --set {} label.color={} background.drawing=off",
+            self.surface0, self.text, win_regex(sid), self.text
         )
     }
 }
 
+/// SketchyBar regex matching every window item of a workspace.
+fn win_regex(sid: &str) -> String {
+    let escaped: String = sid
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_string() } else { format!("\\{c}") })
+        .collect();
+    format!("/win\\.{escaped}\\..*/")
+}
+
 fn hidden(sid: &str) -> String {
-    format!("--set space.{sid} drawing=off")
+    format!("--set ws.{sid} drawing=off --set space.{sid} drawing=off --set gap.{sid} drawing=off")
+}
+
+/// Cache written by aerospace_icons.sh:
+///   ALL <sid...> / NONEMPTY <sid...> / ORDER <sid> <wid...> / FOCUSWIN <sid> <wid>
+#[derive(Default)]
+struct Layout {
+    all: Vec<String>,
+    nonempty: Vec<String>,
+    order: HashMap<String, Vec<String>>,
+    focus_win: HashMap<String, String>,
+}
+
+impl Layout {
+    fn load() -> Layout {
+        let mut l = Layout::default();
+        let Ok(contents) = fs::read_to_string(CACHE) else { return l };
+        for line in contents.lines() {
+            let mut it = line.split_whitespace();
+            match it.next() {
+                Some("ALL") => l.all = it.map(str::to_string).collect(),
+                Some("NONEMPTY") => l.nonempty = it.map(str::to_string).collect(),
+                Some("ORDER") => {
+                    if let Some(sid) = it.next() {
+                        l.order.insert(sid.to_string(), it.map(str::to_string).collect());
+                    }
+                }
+                Some("FOCUSWIN") => {
+                    if let (Some(sid), Some(wid)) = (it.next(), it.next()) {
+                        l.focus_win.insert(sid.to_string(), wid.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        l
+    }
+
+    fn order(&self, sid: &str) -> &[String] {
+        self.order.get(sid).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    fn focus_win(&self, sid: &str) -> Option<&str> {
+        self.focus_win.get(sid).map(String::as_str)
+    }
+
+    fn is_nonempty(&self, sid: &str) -> bool {
+        self.nonempty.iter().any(|s| s == sid)
+    }
 }
 
 fn main() {
@@ -92,37 +163,24 @@ fn main() {
     }
 
     let theme = Theme::load();
-
-    // Cache (written by aerospace_icons.sh): "ALL <sid...>" / "NONEMPTY <sid...>".
-    let mut all: Vec<String> = Vec::new();
-    let mut nonempty: Vec<String> = Vec::new();
-    if let Ok(contents) = fs::read_to_string(CACHE) {
-        for line in contents.lines() {
-            if let Some(rest) = line.strip_prefix("ALL ") {
-                all = rest.split_whitespace().map(str::to_string).collect();
-            } else if let Some(rest) = line.strip_prefix("NONEMPTY ") {
-                nonempty = rest.split_whitespace().map(str::to_string).collect();
-            }
-        }
-    }
-    let is_nonempty = |sid: &str| nonempty.iter().any(|s| s == sid);
+    let layout = Layout::load();
 
     let mut parts: Vec<String> = Vec::new();
 
     if !prev.is_empty() && prev != focus {
         // Minimal update: only the two affected workspaces.
-        parts.push(if is_nonempty(&prev) {
+        parts.push(if layout.is_nonempty(&prev) {
             theme.unfocused(&prev)
         } else {
             hidden(&prev) // hide the empty desktop we just left
         });
-        parts.push(theme.focused(&focus)); // always draw focused, even if empty
-    } else if !all.is_empty() {
+        parts.push(theme.focused(&focus, &layout)); // always draw focused, even if empty
+    } else if !layout.all.is_empty() {
         // Fallback: repaint all (first switch / unknown prev).
-        for sid in &all {
+        for sid in &layout.all {
             parts.push(if *sid == focus {
-                theme.focused(sid)
-            } else if is_nonempty(sid) {
+                theme.focused(sid, &layout)
+            } else if layout.is_nonempty(sid) {
                 theme.unfocused(sid)
             } else {
                 hidden(sid)
@@ -130,7 +188,7 @@ fn main() {
         }
     } else {
         // No cache yet: at least highlight the focused workspace.
-        parts.push(theme.focused(&focus));
+        parts.push(theme.focused(&focus, &layout));
     }
 
     // One batched IPC message (tokens are space-safe: no labels, no spaces).
