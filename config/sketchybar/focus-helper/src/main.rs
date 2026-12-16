@@ -13,8 +13,11 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::process::Command;
 
 const CACHE: &str = "/tmp/sketchybar_spaces";
+/// aerospace's callback PATH doesn't include the nix profile.
+const AEROSPACE: &str = "/etc/profiles/per-user/vb/bin/aerospace";
 
 /// The four colors this helper needs, loaded from config/sketchybar/colors.sh —
 /// the single source of truth shared with the bash plugins.
@@ -155,7 +158,54 @@ impl Layout {
     }
 }
 
+/// `focus` mode (aerospace on-focus-changed): move the focused-window chip
+/// right away, without waiting for aerospace_icons.sh. Asks aerospace for the
+/// focused window, flips the chip within that workspace and records it in the
+/// cache, so a later workspace switch restores it on the right window.
+fn focus_mode() {
+    let Ok(out) = Command::new(AEROSPACE)
+        .args(["list-windows", "--focused", "--format", "%{workspace} %{window-id}"])
+        .output()
+    else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut it = text.split_whitespace();
+    let (Some(sid), Some(wid)) = (it.next(), it.next()) else { return };
+
+    let layout = Layout::load();
+    let wins = layout.order(sid);
+    // Unknown window (new, not yet laid out by the script): leave it to the script.
+    if wins.len() > 1 && wins.iter().any(|w| w == wid) {
+        let msg = format!(
+            "--set {} background.drawing=off --set win.{sid}.{wid} background.drawing=on",
+            win_regex(sid)
+        );
+        let _ = sketchybar_rs::message(&msg, None);
+    }
+
+    if layout.focus_win(sid) != Some(wid) {
+        if let Ok(contents) = fs::read_to_string(CACHE) {
+            let prefix = format!("FOCUSWIN {sid} ");
+            let mut lines: Vec<String> = contents
+                .lines()
+                .filter(|l| !l.starts_with(&prefix))
+                .map(str::to_string)
+                .collect();
+            lines.push(format!("FOCUSWIN {sid} {wid}"));
+            let tmp = format!("{CACHE}.{}", std::process::id());
+            if fs::write(&tmp, lines.join("\n") + "\n").is_ok() {
+                let _ = fs::rename(&tmp, CACHE);
+            }
+        }
+    }
+}
+
 fn main() {
+    if env::args().nth(1).as_deref() == Some("focus") {
+        focus_mode();
+        return;
+    }
     let focus = env::var("AEROSPACE_FOCUSED_WORKSPACE").unwrap_or_default();
     let prev = env::var("AEROSPACE_PREV_WORKSPACE").unwrap_or_default();
     if focus.is_empty() {
