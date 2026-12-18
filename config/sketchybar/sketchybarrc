@@ -40,57 +40,76 @@ sketchybar --default \
 
 ##### Aerospace workspaces (left) #####
 # Each workspace is a pill: a bracket `ws.<sid>` (draws the pill background)
-# around the letter item `space.<sid>` and one `win.<sid>.<window-id>` item per
-# window (app glyph), followed by an invisible `gap.<sid>` spacer (a bracket's
-# background covers its members' padding, so pills need a spacer to not touch).
-# The focused window on the focused workspace gets a darker
-# chip behind its glyph. Window items are created/reordered by
-# aerospace_icons.sh. The pill colors are switched directly by aerospace's
-# exec-on-workspace-change (-> the aerospace-sketchybar-focus Rust helper, over
-# IPC), bypassing any sketchybar event for minimal latency.
-rm -f /tmp/sketchybar_spaces   # stale layout cache -> force a full rebuild
+# around the letter item `space.<sid>` and a fixed pool of MAX_WIN window slots
+# `win.<sid>.<i>` (app glyphs), followed by an invisible `gap.<sid>` spacer (a
+# bracket's background covers its members' padding, so pills need a spacer to
+# not touch). Everything is created here once and never removed.
+#
+# All later updates come from ONE program, the aerospace-sketchybar-focus Rust
+# helper (config/sketchybar/focus-helper): aerospace runs it on workspace and
+# focus changes, the observer item below runs it on a timer/wake, and window
+# slots run it on click. It serializes all writers and only sends properties
+# that changed, so nothing races or flickers.
+HELPER="/etc/profiles/per-user/$USER/bin/aerospace-sketchybar-focus"
+MAX_WIN=8 # keep in sync with MAX_WIN in focus-helper/src/main.rs
+rm -f /tmp/sketchybar_spaces /tmp/sketchybar_spaces.dirty  # forget what was painted
+ws_args=()
 for sid in $(aerospace list-workspaces --all); do
-  sketchybar --add item space."$sid" left \
-    --set space."$sid" \
-      drawing=off \
-      icon="$sid" \
-      icon.font="$FONT:Bold:14.0" \
-      icon.padding_left=8 \
-      icon.padding_right=8 \
-      label.drawing=off \
-      background.drawing=off \
-      padding_left=3 \
-      padding_right=0 \
-      click_script="aerospace workspace $sid" \
-    --add bracket ws."$sid" space."$sid" \
-    --set ws."$sid" \
-      drawing=off \
-      background.color="$SURFACE0" \
-      background.corner_radius=6 \
-      background.height=24 \
-    --add item gap."$sid" left \
-    --set gap."$sid" \
-      drawing=off \
-      width=6 \
-      padding_left=0 \
-      padding_right=0 \
-      icon.drawing=off \
-      label.drawing=off \
+  ws_args+=(--add item space."$sid" left
+    --set space."$sid"
+      drawing=off
+      icon="$sid"
+      icon.font="$FONT:Bold:14.0"
+      icon.padding_left=8
+      icon.padding_right=8
+      label.drawing=off
       background.drawing=off
+      padding_left=3
+      padding_right=0
+      click_script="aerospace workspace $sid")
+  members=(space."$sid")
+  for ((i = 0; i < MAX_WIN; i++)); do
+    ws_args+=(--add item win."$sid".$i left
+      --set win."$sid".$i
+        drawing=off
+        icon.drawing=off
+        label.font="$APP_FONT"
+        label.y_offset=-1
+        label.padding_left=5
+        label.padding_right=5
+        padding_left=0
+        padding_right=0
+        background.drawing=off
+        background.color="$WIN_FOCUS"
+        background.corner_radius=5
+        background.height=20
+        click_script="$HELPER click")
+    members+=(win."$sid".$i)
+  done
+  ws_args+=(--add bracket ws."$sid" "${members[@]}"
+    --set ws."$sid"
+      drawing=off
+      background.color="$SURFACE0"
+      background.corner_radius=6
+      background.height=24
+    --add item gap."$sid" left
+    --set gap."$sid"
+      drawing=off
+      width=6
+      padding_left=0
+      padding_right=0
+      icon.drawing=off
+      label.drawing=off
+      background.drawing=off)
 done
+sketchybar "${ws_args[@]}"
 
-# Hidden observer (updates=on so it runs while not drawn): full app-icon
-# recompute on app/window changes + a slow safety timer. It also writes the
-# /tmp/sketchybar_spaces cache the Rust focus helper reads. Workspace-switch
-# highlighting is handled out-of-band by that helper (see above).
-# aerospace_focus_change is triggered by aerospace's on-focus-changed callback,
-# so the focused-window marker also moves between windows of one workspace.
-sketchybar --add event aerospace_focus_change
+# Hidden observer (updates=on so it runs while not drawn): a slow safety-net
+# refresh, plus wake/display changes. The real triggers come from aerospace.
 sketchybar --add item aerospace_icons left \
-  --set aerospace_icons drawing=off updates=on update_freq=10 \
-    script="$PLUGIN_DIR/aerospace_icons.sh" \
-  --subscribe aerospace_icons front_app_switched space_change system_woke \
-    aerospace_focus_change
+  --set aerospace_icons drawing=off updates=on update_freq=30 \
+    script="$HELPER refresh" \
+  --subscribe aerospace_icons system_woke display_change
 
 ##### System info (right) — added R->L: cpu volume battery date time #####
 sketchybar --add item clock right \
@@ -113,4 +132,4 @@ sketchybar --add item clock right \
 
 ##### Finalize #####
 sketchybar --update
-"$PLUGIN_DIR/aerospace_icons.sh"   # initial paint + seed the focus cache
+"$HELPER" refresh   # initial paint

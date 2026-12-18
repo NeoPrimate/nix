@@ -5,19 +5,13 @@
 # Available commands : https://nikitabobko.github.io/AeroSpace/commands
 after-startup-command = []
 
-# Move the SketchyBar workspace highlight. Runs the compiled Rust helper DIRECTLY
-# (absolute path — aerospace's PATH is minimal; the helper talks to sketchybar
-# over IPC so it needs nothing else). Reads $AEROSPACE_FOCUSED_WORKSPACE /
-# $AEROSPACE_PREV_WORKSPACE from the env aerospace sets.
+# SketchyBar workspace pills: everything goes through one compiled helper
+# (config/sketchybar/focus-helper), by absolute path since aerospace's PATH is
+# minimal. It talks to sketchybar over IPC and serializes all updates.
+# - workspace change: repaint from $AEROSPACE_FOCUSED_WORKSPACE (instant, no query)
+# - focus change: move the focused-window chip, then pick up new/closed windows
 exec-on-workspace-change = ['/etc/profiles/per-user/vb/bin/aerospace-sketchybar-focus']
-
-# When focus moves to another window (also within a workspace): the Rust helper
-# moves the focused-window chip instantly; the sketchybar event then runs the
-# slower full recompute (new/moved windows, order).
-on-focus-changed = [
-    'exec-and-forget /etc/profiles/per-user/vb/bin/aerospace-sketchybar-focus focus',
-    'exec-and-forget /run/current-system/sw/bin/sketchybar --trigger aerospace_focus_change',
-]
+on-focus-changed = ['exec-and-forget /etc/profiles/per-user/vb/bin/aerospace-sketchybar-focus refresh']
 
 # Start AeroSpace at login
 start-at-login = true
@@ -90,11 +84,12 @@ automatically-unhide-macos-hidden-apps = false
     ctrl-alt-cmd-k = 'focus up'
     ctrl-alt-cmd-l = 'focus right'
 
-    # Move (Hyper + Shift + hjkl)
-    ctrl-alt-cmd-shift-h = 'move left'
-    ctrl-alt-cmd-shift-j = 'move down'
-    ctrl-alt-cmd-shift-k = 'move up'
-    ctrl-alt-cmd-shift-l = 'move right'
+    # Move (Hyper + Shift + hjkl). Focus doesn't change, so also ask the bar to
+    # re-sort the workspace's icons left -> right.
+    ctrl-alt-cmd-shift-h = ['move left', 'exec-and-forget /etc/profiles/per-user/vb/bin/aerospace-sketchybar-focus refresh --reorder']
+    ctrl-alt-cmd-shift-j = ['move down', 'exec-and-forget /etc/profiles/per-user/vb/bin/aerospace-sketchybar-focus refresh --reorder']
+    ctrl-alt-cmd-shift-k = ['move up', 'exec-and-forget /etc/profiles/per-user/vb/bin/aerospace-sketchybar-focus refresh --reorder']
+    ctrl-alt-cmd-shift-l = ['move right', 'exec-and-forget /etc/profiles/per-user/vb/bin/aerospace-sketchybar-focus refresh --reorder']
 
     # Resize
     ctrl-alt-cmd-minus = 'resize smart -50'

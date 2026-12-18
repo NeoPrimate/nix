@@ -1,8 +1,8 @@
 { pkgs, lib, ... }:
 let
-  # Compiled helper that aerospace's exec-on-workspace-change runs to move the
-  # SketchyBar workspace highlight over IPC (no PATH dependency, no CLI spawn).
-  # Source lives in config/sketchybar/focus-helper.
+  # Compiled helper that owns the SketchyBar workspace pills: aerospace runs it
+  # on workspace/focus changes, sketchybar on timer/wake/click. Talks to
+  # sketchybar over IPC. Source lives in config/sketchybar/focus-helper.
   aerospace-sketchybar-focus = pkgs.rustPlatform.buildRustPackage {
     pname = "aerospace-sketchybar-focus";
     version = "0.1.0";
@@ -13,6 +13,10 @@ let
       filter = path: _type: builtins.baseNameOf path != "target";
     };
     cargoLock.lockFile = ../config/sketchybar/focus-helper/Cargo.lock;
+    # Absolute tool paths baked in: aerospace's callback PATH has no nix dirs.
+    # The aerospace CLI comes from the user profile (same one as the shell).
+    env.AEROSPACE_BIN = "/etc/profiles/per-user/vb/bin/aerospace";
+    env.ICON_MAP = "${pkgs.sketchybar-app-font}/bin/icon_map.sh";
   };
 in {
   home.packages = [ aerospace-sketchybar-focus ];
